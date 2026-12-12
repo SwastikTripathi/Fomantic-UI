@@ -719,17 +719,18 @@
                         if (module.cache.max === undefined) {
                             const step = module.get.step();
                             const min = module.get.min();
-                            // (max - min) / step can carry floating-point noise. Accept a quotient
-                            // as an integer when it is within the rounding error of the inputs:
-                            // a few ULPs of the quotient itself, plus the representation error of
-                            // max and min carried through the subtraction (1.2 - 1.1 = 0.09999999999999987).
-                            // Use max(|max|, |min|) rather than |max| + |min| so that a large but
-                            // exact offset (min=1e15, max=1e15+10.25, step=1) does not inflate the
-                            // tolerance to 0.44, which would wrongly accept the 0.25-step remainder.
-                            const quotient = step === 0 ? 0 : (settings.max - min) / step;
+                            // Accept max as on-grid when the residual |(max-min) - nearest*step|
+                            // is within 50 ULPs of (max-min). This covers rounding in max, min,
+                            // step, and the division without growing with the magnitude of min,
+                            // so min=1e15, max=1e15+10.125, step=1 correctly rounds down to 1e15+10
+                            // while min=1.1, max=1.2, step=0.1 (true quotient 1, computed 0.9999...)
+                            // is accepted.
+                            const range = settings.max - min;
+                            const quotient = step === 0 ? 0 : range / step;
                             const nearest = Math.round(quotient);
-                            const tolerance = step === 0 ? 0 : Number.EPSILON * (2 * Math.abs(quotient) + Math.max(Math.abs(settings.max), Math.abs(min)) / Math.abs(step));
-                            const divisible = step === 0 || Math.abs(quotient - nearest) <= tolerance;
+                            const residual = step === 0 ? 0 : Math.abs(range - nearest * step);
+                            const tolerance = 50 * Number.EPSILON * Math.abs(range);
+                            const divisible = step === 0 || residual <= tolerance;
                             if (!divisible) {
                                 module.debug('Max value not divisible by given step. Increasing max value.', settings.max, step);
                             }
